@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#76283a">
+    <title>FixIt System Flowchart</title>
+    <link rel="stylesheet" href="app.css?v=20261110-1">
+    <style>
+        body { background: #f3f1ef; }
+        .documentation-page {
+            width: min(1120px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 28px 0 48px;
+        }
+        .document-header {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 20px;
+            margin-bottom: 18px;
+        }
+        .document-header h1 { font-size: 34px; }
+        .document-actions { display: flex; gap: 8px; }
+        .diagram-sheet {
+            overflow-x: auto;
+            border: 1px solid #d9d2cf;
+            border-radius: 10px;
+            background: #fff;
+            box-shadow: 0 12px 34px rgba(48, 34, 32, .10);
+        }
+        .diagram-sheet svg {
+            display: block;
+            width: 1060px;
+            max-width: none;
+            height: auto;
+            margin: 0 auto;
+        }
+        .caption {
+            margin: 16px 4px 0;
+            color: #292627;
+            font-size: 12px;
+            line-height: 1.65;
+        }
+        .caption strong { color: #76283a; }
+        .shape-text {
+            fill: #292627;
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            text-anchor: middle;
+        }
+        .shape-text.small { font-size: 10.5px; font-weight: 600; }
+        .branch-text {
+            fill: #76283a;
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
+            font-size: 10.5px;
+            font-weight: 800;
+        }
+        .arrow {
+            fill: none;
+            stroke: #5c5553;
+            stroke-width: 2;
+            marker-end: url(#arrowhead);
+        }
+        .return-arrow {
+            fill: none;
+            stroke: #9a6a76;
+            stroke-width: 1.8;
+            stroke-dasharray: 7 5;
+            marker-end: url(#returnhead);
+        }
+        .figure-note {
+            fill: #746e6d;
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
+            font-size: 9.5px;
+        }
+        @media (max-width: 700px) {
+            .document-header { align-items: flex-start; flex-direction: column; }
+            .document-header h1 { font-size: 28px; }
+        }
+        @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            body { background: #fff; }
+            .documentation-page { width: 100%; padding: 0; }
+            .document-actions { display: none; }
+            .diagram-sheet { overflow: visible; border: 0; box-shadow: none; }
+        }
+    </style>
+</head>
+<body>
+    <main class="documentation-page">
+        <header class="document-header">
+            <div>
+                <p class="eyebrow">FIXIT: SCHOOL MAINTENANCE TRACKER</p>
+                <h1>System Flowchart</h1>
+                <p class="lede">Complete login, account, maintenance-report, and administrator workflow.</p>
+            </div>
+            <div class="document-actions">
+                <a class="button button-outline" href="index.html">← Back</a>
+                <button class="button button-primary" id="download-svg" type="button">Download Editable SVG</button>
+                <button class="button button-primary" type="button" onclick="window.print()">Print / Save PDF</button>
+            </div>
+        </header>
+
+        <section class="diagram-sheet" aria-label="FixIt system flowchart">
+            <svg id="fixit-flowchart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 1320" role="img" aria-labelledby="chart-title chart-desc">
+                <title id="chart-title">FixIt System Flowchart</title>
+                <desc id="chart-desc">Flowchart showing account creation and login, role validation, report submission and database storage, administrator processing, and student status viewing.</desc>
+                <defs>
+                    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                        <polygon points="0 0, 10 3.5, 0 7" fill="#5c5553"></polygon>
+                    </marker>
+                    <marker id="returnhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                        <polygon points="0 0, 10 3.5, 0 7" fill="#9a6a76"></polygon>
+                    </marker>
+                </defs>
+
+                <!-- Header -->
+                <rect x="0" y="0" width="1060" height="58" fill="#76283a"/>
+                <text x="530" y="36" text-anchor="middle" font-family="Georgia, serif" font-size="20" font-weight="700" fill="#fff">FIXIT SYSTEM FLOWCHART</text>
+
+                <!-- 1. Entry -->
+                <ellipse cx="530" cy="91" rx="72" ry="25" fill="#fff" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="530" y="96">START</text>
+                <line class="arrow" x1="530" y1="116" x2="530" y2="146"/>
+
+                <rect x="410" y="148" width="240" height="55" rx="7" fill="#fff" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="530" y="171">User opens the</text>
+                <text class="shape-text" x="530" y="187">FixIt application</text>
+                <line class="arrow" x1="530" y1="203" x2="530" y2="230"/>
+
+                <!-- 2. Access choice -->
+                <polygon points="530,232 625,280 530,328 435,280" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="530" y="276">Does the user</text>
+                <text class="shape-text small" x="530" y="291">have an account?</text>
+                <text class="branch-text" x="643" y="276">YES</text>
+                <text class="branch-text" x="418" y="276">NO</text>
+
+                <!-- Login path -->
+                <line class="arrow" x1="625" y1="280" x2="765" y2="280"/>
+                <polygon points="765,252 850,252 850,308 765,308" fill="#f2f0ef" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text small" x="807" y="276">Enter email</text>
+                <text class="shape-text small" x="807" y="291">and password</text>
+
+                <line class="arrow" x1="850" y1="280" x2="930" y2="280"/>
+                <polygon points="930,232 1025,280 930,328 835,280" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="930" y="276">Credentials</text>
+                <text class="shape-text small" x="930" y="291">valid?</text>
+                <text class="branch-text" x="932" y="345">YES</text>
+                <text class="branch-text" x="820" y="276">NO</text>
+
+                <!-- Registration path -->
+                <line class="arrow" x1="435" y1="280" x2="205" y2="280"/>
+                <polygon points="205,252 390,252 390,308 205,308" fill="#f2f0ef" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text small" x="297" y="272">Enter name, email, password,</text>
+                <text class="shape-text small" x="297" y="287">and optional grade/section</text>
+
+                <line class="arrow" x1="205" y1="280" x2="125" y2="280"/>
+                <polygon points="125,232 220,280 125,328 30,280" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="125" y="276">Registration</text>
+                <text class="shape-text small" x="125" y="291">valid?</text>
+                <text class="branch-text" x="226" y="276">YES</text>
+                <text class="branch-text" x="213" y="243">NO</text>
+
+                <!-- Registration NO return -->
+                <path class="return-arrow" d="M125,328 L125,358 L245,358 L245,308"/>
+                <text class="branch-text" x="137" y="350">NO: return to registration form</text>
+
+                <!-- Registration valid: verification -->
+                <line class="arrow" x1="125" y1="328" x2="125" y2="390"/>
+                <rect x="35" y="392" width="180" height="58" rx="7" fill="#edf3ee" stroke="#2e6d51" stroke-width="2"/>
+                <text class="shape-text" x="125" y="416">System sends a six-digit</text>
+                <text class="shape-text" x="125" y="432">email verification code</text>
+                <line class="arrow" x1="125" y1="450" x2="125" y2="482"/>
+
+                <polygon points="125,484 220,532 125,580 30,532" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="125" y="527">Code</text>
+                <text class="shape-text small" x="125" y="542">valid?</text>
+                <text class="branch-text" x="228" y="528">YES</text>
+                <text class="branch-text" x="235" y="570">NO</text>
+
+                <path class="return-arrow" d="M125,484 L125,468 L245,468 L245,532 L220,532"/>
+                <rect x="35" y="600" width="180" height="58" rx="7" fill="#fff" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="125" y="624">Create account in</text>
+                <text class="shape-text" x="125" y="640">SQLite database</text>
+                <line class="arrow" x1="125" y1="658" x2="125" y2="686"/>
+
+                <!-- Merge to login credentials -->
+                <line class="arrow" x1="125" y1="580" x2="125" y2="600"/>
+                <line class="arrow" x1="125" y1="686" x2="530" y2="686"/>
+                <line class="arrow" x1="530" y1="686" x2="530" y2="704"/>
+                <line class="arrow" x1="930" y1="328" x2="930" y2="685"/>
+                <text class="branch-text" x="940" y="360">Login successful</text>
+                <path class="return-arrow" d="M835,280 L807,280 L807,308"/>
+                <text class="branch-text" x="820" y="348">NO: return to login form</text>
+                <line class="arrow" x1="930" y1="685" x2="530" y2="685"/>
+
+                <!-- Role and redirect -->
+                <polygon points="530,706 625,754 530,802 435,754" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="530" y="748">User role =</text>
+                <text class="shape-text small" x="530" y="763">administrator?</text>
+                <text class="branch-text" x="638" y="748">YES</text>
+                <text class="branch-text" x="398" y="748">NO</text>
+
+                <line class="arrow" x1="625" y1="754" x2="765" y2="754"/>
+                <rect x="765" y="726" width="230" height="56" rx="7" fill="#edf0f3" stroke="#536779" stroke-width="2"/>
+                <text class="shape-text" x="880" y="748">Redirect to Admin</text>
+                <text class="shape-text" x="880" y="764">Maintenance Dashboard</text>
+
+                <line class="arrow" x1="435" y1="754" x2="295" y2="754"/>
+                <rect x="65" y="726" width="230" height="56" rx="7" fill="#f6ecee" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="180" y="748">Redirect to Student</text>
+                <text class="shape-text" x="180" y="764">Dashboard</text>
+
+                <!-- Student branch -->
+                <line class="arrow" x1="180" y1="782" x2="180" y2="820"/>
+                <rect x="60" y="822" width="240" height="55" rx="7" fill="#fff" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="180" y="844">Student submits a</text>
+                <text class="shape-text" x="180" y="860">maintenance report</text>
+
+                <polygon points="180,894 276,942 180,990 84,942" fill="#f2f0ef" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text small" x="180" y="932">Report information</text>
+                <text class="shape-text small" x="180" y="947">valid?</text>
+                <text class="branch-text" x="288" y="936">YES</text>
+                <text class="branch-text" x="293" y="967">NO</text>
+
+                <path class="return-arrow" d="M84,942 L15,942 L15,849 L60,849"/>
+                <text class="branch-text" x="20" y="915" transform="rotate(-90 20 915)">NO: return to report form</text>
+
+                <line class="arrow" x1="276" y1="942" x2="350" y2="942"/>
+                <polygon points="350,894 446,942 350,990 254,942" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="350" y="932">Optional photo</text>
+                <text class="shape-text small" x="350" y="947">provided?</text>
+                <text class="branch-text" x="454" y="932">YES</text>
+                <text class="branch-text" x="454" y="971">NO</text>
+
+                <!-- Photo valid branch -->
+                <line class="arrow" x1="350" y1="990" x2="350" y2="1018"/>
+                <polygon points="350,1020 446,1068 350,1116 254,1068" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="350" y="1058">Photo format/type</text>
+                <text class="shape-text small" x="350" y="1073">and size valid?</text>
+                <text class="branch-text" x="454" y="1062">YES</text>
+                <text class="branch-text" x="454" y="1098">NO</text>
+                <path class="return-arrow" d="M254,1068 L220,1068 L220,942 L276,942"/>
+                <text class="branch-text" x="225" y="1008" transform="rotate(-90 225 1008)">NO: return to report form</text>
+
+                <!-- Photo conversion and database -->
+                <line class="arrow" x1="446" y1="1068" x2="510" y2="1068"/>
+                <rect x="510" y="1038" width="230" height="60" rx="7" fill="#edf3ee" stroke="#2e6d51" stroke-width="2"/>
+                <text class="shape-text" x="625" y="1061">Convert photo to Base64 data</text>
+                <text class="shape-text" x="625" y="1077">and store as BYTE[] / BLOB</text>
+                <text class="shape-text small" x="625" y="1091">(JPEG, PNG, GIF, or WebP)</text>
+
+                <!-- NO photo joins DB -->
+                <path class="arrow" d="M446,942 L625,942 L625,1038"/>
+
+                <line class="arrow" x1="740" y1="1068" x2="810" y2="1068"/>
+                <rect x="810" y="1038" width="230" height="60" rx="7" fill="#edf3ee" stroke="#2e6d51" stroke-width="2"/>
+                <text class="shape-text" x="925" y="1061">Save report and activity</text>
+                <text class="shape-text" x="925" y="1077">to SQLite database</text>
+                <text class="shape-text small" x="925" y="1091">Status: Pending</text>
+
+                <!-- Merge from DB to admin -->
+                <line class="arrow" x1="925" y1="1038" x2="925" y2="1000"/>
+                <line class="arrow" x1="925" y1="1000" x2="880" y2="1000"/>
+                <line class="arrow" x1="880" y1="782" x2="880" y2="920"/>
+
+                <!-- Admin branch -->
+                <rect x="780" y="822" width="200" height="55" rx="7" fill="#edf0f3" stroke="#536779" stroke-width="2"/>
+                <text class="shape-text" x="880" y="844">Admin reviews submitted</text>
+                <text class="shape-text" x="880" y="860">reports and details</text>
+                <line class="arrow" x1="880" y1="877" x2="880" y2="920"/>
+
+                <rect x="780" y="922" width="200" height="58" rx="7" fill="#edf0f3" stroke="#536779" stroke-width="2"/>
+                <text class="shape-text" x="880" y="946">Update status, priority,</text>
+                <text class="shape-text" x="880" y="962">assignee, and public update</text>
+
+                <polygon points="880,1002 976,1050 880,1098 784,1050" fill="#fff7ea" stroke="#8d5d16" stroke-width="2"/>
+                <text class="shape-text small" x="880" y="1042">Valid status or</text>
+                <text class="shape-text small" x="880" y="1057">update change?</text>
+                <text class="branch-text" x="986" y="1044">YES</text>
+                <text class="branch-text" x="986" y="1083">NO</text>
+                <path class="return-arrow" d="M784,1050 L745,1050 L745,950 L780,950"/>
+                <text class="branch-text" x="748" y="1005" text-anchor="end" transform="rotate(-90 748 1005)">NO: return to report management</text>
+
+                <!-- Update successful -->
+                <line class="arrow" x1="880" y1="1098" x2="880" y2="1128"/>
+                <rect x="780" y="1130" width="200" height="58" rx="7" fill="#edf3ee" stroke="#2e6d51" stroke-width="2"/>
+                <text class="shape-text" x="880" y="1153">Save status history</text>
+                <text class="shape-text" x="880" y="1169">and student notification</text>
+
+                <!-- Student status view -->
+                <line class="arrow" x1="780" y1="1159" x2="625" y2="1159"/>
+                <rect x="395" y="1130" width="230" height="58" rx="7" fill="#fff" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="510" y="1153">Student views own reports</text>
+                <text class="shape-text" x="510" y="1169">and updated status</text>
+
+                <!-- End -->
+                <line class="arrow" x1="510" y1="1188" x2="510" y2="1218"/>
+                <ellipse cx="510" cy="1245" rx="72" ry="25" fill="#fff" stroke="#76283a" stroke-width="2"/>
+                <text class="shape-text" x="510" y="1250">END</text>
+
+                <!-- Legend -->
+                <text x="30" y="1302" class="figure-note">Symbol key:</text>
+                <ellipse cx="122" cy="1298" rx="27" ry="12" fill="#fff" stroke="#76283a"/>
+                <text x="122" y="1301" class="shape-text small">Start/End</text>
+                <rect x="176" y="1288" width="72" height="20" rx="3" fill="#fff" stroke="#76283a"/>
+                <text x="212" y="1301" class="shape-text small">Process</text>
+                <polygon points="310,1288 340,1298 310,1308 280,1298" fill="#fff7ea" stroke="#8d5d16"/>
+                <text x="340" y="1302" class="shape-text small">Decision</text>
+                <polygon points="445,1288 500,1288 492,1308 437,1308" fill="#f2f0ef" stroke="#76283a"/>
+                <text x="508" y="1302" class="shape-text small">Input/Output</text>
+                <line x1="620" y1="1298" x2="660" y2="1298" class="arrow"/>
+                <text x="670" y="1302" class="shape-text small">Flow</text>
+            </svg>
+        </section>
+
+        <p class="caption">
+            <strong>Figure 1. System Flowchart of the FixIt: School Maintenance Tracker.</strong>
+            The diagram presents the complete process implemented in the application: account access and verification,
+            role-based dashboard routing, maintenance-report validation and SQLite storage, optional photograph storage
+            as BLOB data, administrator report management, and student status viewing.
+        </p>
+        <p class="caption">
+            No response or process not supported by the application has been added. Unsuccessful credentials, registration,
+            photograph, report, or administrator update validation return the user to the corresponding form.
+        </p>
+    </main>
+
+    <script>
+        document.getElementById('download-svg').addEventListener('click', () => {
+            const svg = document.getElementById('fixit-flowchart').cloneNode(true);
+            svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            const serialized = new XMLSerializer().serializeToString(svg);
+            const blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\\n', serialized], {
+                type: 'image/svg+xml;charset=utf-8'
+            });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'FixIt-System-Flowchart.svg';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+        });
+    </script>
+</body>
+</html>

@@ -906,6 +906,106 @@ app.MapDelete("/api/admin/class-options/sections/{sectionId:int}", async (
     return Results.Ok(new { message = "Section permanently deleted." });
 }).RequireAuthorization(policy => policy.RequireRole("admin"));
 
+app.MapPost("/api/admin/class-options/grades/bulk-delete", async (
+    BulkDeleteClassFoldersRequest request,
+    AppDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+    var ids = (request.Ids ?? []).Distinct().ToArray();
+    var deleted = new List<object>();
+    var blocked = new List<object>();
+    foreach (var id in ids)
+    {
+        var grade = await db.SchoolGrades.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (grade is null)
+        {
+            blocked.Add(new { id, name = (string?)null, reason = "The grade level no longer exists." });
+            continue;
+        }
+        var sectionIds = db.SchoolSections.Where(section => section.GradeLevelId == id).Select(section => section.Id);
+        var sectionCount = await db.SchoolSections.CountAsync(section => section.GradeLevelId == id, cancellationToken);
+        var studentCount = await db.Users.CountAsync(user => user.Role != "demo" &&
+            (user.GradeLevelId == id || (user.SectionId != null && sectionIds.Contains(user.SectionId.Value))), cancellationToken);
+        var reportCount = await db.Reports.CountAsync(report => db.Users.Any(user =>
+            user.Id == report.UserId &&
+            (user.GradeLevelId == id || (user.SectionId != null && sectionIds.Contains(user.SectionId.Value)))), cancellationToken);
+        if (sectionCount > 0 || studentCount > 0 || reportCount > 0)
+        {
+            blocked.Add(new
+            {
+                id,
+                name = grade.Name,
+                reason = $"Deletion unavailable: {sectionCount} sections, {studentCount} students, and {reportCount} reports depend on this grade level.",
+                sectionCount,
+                studentCount,
+                reportCount
+            });
+            continue;
+        }
+        db.SchoolGrades.Remove(grade);
+        deleted.Add(new { id, name = grade.Name });
+    }
+    await db.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return Results.Ok(new
+    {
+        deleted,
+        blocked,
+        message = deleted.Count == ids.Length
+            ? $"{deleted.Count} grade level(s) permanently deleted."
+            : $"{deleted.Count} grade level(s) deleted; {blocked.Count} could not be deleted and should be archived."
+    });
+}).RequireAuthorization(policy => policy.RequireRole("admin"));
+
+app.MapPost("/api/admin/class-options/sections/bulk-delete", async (
+    BulkDeleteClassFoldersRequest request,
+    AppDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+    var ids = (request.Ids ?? []).Distinct().ToArray();
+    var deleted = new List<object>();
+    var blocked = new List<object>();
+    foreach (var id in ids)
+    {
+        var section = await db.SchoolSections.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (section is null)
+        {
+            blocked.Add(new { id, name = (string?)null, reason = "The section no longer exists." });
+            continue;
+        }
+        var studentCount = await db.Users.CountAsync(
+            user => user.Role != "demo" && user.SectionId == id, cancellationToken);
+        var reportCount = await db.Reports.CountAsync(report =>
+            db.Users.Any(user => user.Id == report.UserId && user.SectionId == id), cancellationToken);
+        if (studentCount > 0 || reportCount > 0)
+        {
+            blocked.Add(new
+            {
+                id,
+                name = section.Name,
+                reason = $"Deletion unavailable: {studentCount} students and {reportCount} reports depend on this section.",
+                studentCount,
+                reportCount
+            });
+            continue;
+        }
+        db.SchoolSections.Remove(section);
+        deleted.Add(new { id, name = section.Name });
+    }
+    await db.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return Results.Ok(new
+    {
+        deleted,
+        blocked,
+        message = deleted.Count == ids.Length
+            ? $"{deleted.Count} section(s) permanently deleted."
+            : $"{deleted.Count} section(s) deleted; {blocked.Count} could not be deleted and should be archived."
+    });
+}).RequireAuthorization(policy => policy.RequireRole("admin"));
+
 app.MapGet("/api/profile", async (HttpContext context, AppDbContext db) =>
 {
     var userId = int.Parse(context.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -1205,6 +1305,9 @@ app.MapGet("/api/admin/report-folders/grades/{gradeLevelId:int}/reports", async 
         _ => query.OrderByDescending(item => item.Report.CreatedAt).ThenByDescending(item => item.Report.Id)
     };
     var totalReports = await query.CountAsync(cancellationToken);
+    var gradeReportCount = await db.Reports.CountAsync(report =>
+        db.Users.Any(user => user.Id == report.UserId && user.GradeLevelId == gradeLevelId),
+        cancellationToken);
     var currentPageSize = Math.Clamp(pageSize ?? 20, 1, 100);
     var totalPages = Math.Max(1, (int)Math.Ceiling(totalReports / (double)currentPageSize));
     var currentPage = Math.Clamp(page ?? 1, 1, totalPages);
@@ -1232,6 +1335,7 @@ app.MapGet("/api/admin/report-folders/grades/{gradeLevelId:int}/reports", async 
     return Results.Ok(new
     {
         gradeLevel = grade.Name,
+        gradeReportCount,
         sections,
         reports = reportRows,
         page = currentPage,
@@ -1326,6 +1430,7 @@ app.MapGet("/api/admin/report-folders/sections/{sectionId:int}/reports", async (
         item.Report.Location,
         item.Report.Status,
         item.Report.Priority,
+        item.Report.IsReviewed,
         item.Report.Assignee,
         item.Report.CreatedAt,
         item.Report.UpdatedAt,
@@ -1411,6 +1516,7 @@ app.MapGet("/api/reports", async (HttpContext context, AppDbContext db) =>
             report.Location,
             report.Status,
             report.Priority,
+            report.IsReviewed,
             report.Assignee,
             report.PublicUpdate,
             AdminNotes = isAdmin ? report.AdminNotes : null,
@@ -1471,6 +1577,7 @@ app.MapGet("/api/reports/{id:int}", async (int id, HttpContext context, AppDbCon
         report.Location,
         report.Status,
         report.Priority,
+        report.IsReviewed,
         report.Assignee,
         report.PublicUpdate,
         report.CreatedAt,
@@ -1657,6 +1764,7 @@ app.MapPatch("/api/reports/{id:int}", async (
 
 app.MapPost("/api/admin/reports/{id:int}/review", async (
     int id,
+    UpdateReportReviewRequest? request,
     HttpContext context,
     AppDbContext db,
     CancellationToken cancellationToken) =>
@@ -1664,20 +1772,25 @@ app.MapPost("/api/admin/reports/{id:int}/review", async (
     var report = await db.Reports.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
     if (report is null)
         return Results.NotFound(new { message = "Report not found." });
-    if (!report.IsReviewed)
+    var isReviewed = request?.IsReviewed ?? true;
+    if (report.IsReviewed != isReviewed)
     {
-        report.IsReviewed = true;
+        report.IsReviewed = isReviewed;
         report.UpdatedAt = DateTime.UtcNow;
         db.ReportActivities.Add(new ReportActivity
         {
             ReportId = report.Id,
             ActorUserId = int.Parse(context.User.FindFirstValue(ClaimTypes.NameIdentifier)!),
-            Action = "Marked reviewed",
-            Details = "Report marked as reviewed."
+            Action = isReviewed ? "Marked reviewed" : "Marked not reviewed",
+            Details = isReviewed ? "Report marked as reviewed." : "Report marked as not reviewed."
         });
         await db.SaveChangesAsync(cancellationToken);
     }
-    return Results.Ok(new { message = "Report marked as reviewed." });
+    return Results.Ok(new
+    {
+        isReviewed,
+        message = isReviewed ? "Report marked as reviewed." : "Report marked as not reviewed."
+    });
 }).RequireAuthorization(policy => policy.RequireRole("admin"));
 
 app.MapDelete("/api/reports/{id:int}", async (int id, AppDbContext db) =>
@@ -2573,6 +2686,8 @@ public record VerifyResetCodeRequest(string? Email, string? Code);
 public record ResetPasswordRequest(string? ResetToken, string? Password, string? ConfirmPassword);
 public record CreateReportRequest(string? Title, string? Description, string? Category, string? Location, string? Image);
 public record UpdateReportRequest(string? Status, string? Priority, string? Assignee, string? AdminNotes, string? PublicUpdate);
+public record UpdateReportReviewRequest(bool? IsReviewed);
+public record BulkDeleteClassFoldersRequest(IReadOnlyCollection<int>? Ids);
 public record UpdateProfileRequest(string? Username);
 public record UpdateClassRequest(int? GradeLevelId, int? SectionId);
 public record CreateClassFolderRequest(string? Name);

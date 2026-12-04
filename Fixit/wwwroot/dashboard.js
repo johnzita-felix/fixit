@@ -22,6 +22,9 @@
     let classViewGradeId = null;
     let showArchivedClassGrades = false;
     let showArchivedClassSections = false;
+    let selectedGradeIds = new Set();
+    let selectedSectionIds = new Set();
+    const autoReviewedReportIds = new Set();
 
     const byId = id => document.getElementById(id);
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -80,18 +83,6 @@
     function priorityPill(priority) {
         const value = priorities.includes(priority) ? priority : 'Normal';
         return `<span class="priority-pill priority-${value.toLowerCase()}">${escapeHtml(value)}</span>`;
-    }
-
-    function reviewLabel(isReviewed) {
-        return isReviewed
-            ? '<span class="review-state is-reviewed">Reviewed</span>'
-            : '<span class="review-state is-unreviewed"><span aria-hidden="true"></span>New · Unreviewed</span>';
-    }
-
-    function reviewAction(report) {
-        return report.isReviewed
-            ? reviewLabel(true)
-            : `<button class="review-action" type="button" data-mark-reviewed="${report.id}">Mark reviewed</button>`;
     }
 
     function updateIdentity() {
@@ -257,6 +248,7 @@
                 byId('admin-public-update').value = report.publicUpdate || '';
                 byId('admin-notes').value = report.adminNotes || '';
                 byId('admin-report-form').hidden = false;
+                await autoMarkReportReviewed(report);
             }
         } catch (error) {
             content.innerHTML = `<p class="field-error" role="alert">${escapeHtml(error.message)}</p>`;
@@ -313,20 +305,173 @@
     function renderAdminReportTable(items, includeGrade = false) {
         if (!items.length)
             return emptyState('No reports match these filters', 'Try changing the search or filters to see more reports.');
-        return `<div class="admin-report-table-scroll"><table class="admin-report-list"><thead><tr>
-            <th>Report ID</th><th>Report Title</th><th>Description</th><th>Category</th>${includeGrade ? '<th>Grade Level</th>' : ''}<th>Section</th>
-            <th>Submitted By</th><th>Date Submitted</th><th>Priority / Severity</th><th>Current Status</th><th>Review Status</th></tr></thead><tbody>
+        return `<div class="admin-report-table-scroll"><table class="admin-report-list${includeGrade ? ' is-overview' : ' is-folder'}"><thead><tr>
+            <th>Report Title</th>${includeGrade ? '<th>Grade Level</th>' : ''}<th>Section</th>
+            <th>Priority / Severity</th><th>Current Status</th></tr></thead><tbody>
             ${items.map(report => `<tr class="${report.isReviewed ? '' : 'is-new-report'}">
-                <td><button type="button" class="report-title-link" data-action="open-report" data-report-id="${report.id}">
-                    FI-${String(report.id).padStart(6, '0')}
-                </button></td>
-                <td><strong>${escapeHtml(report.title)}</strong></td>
-                <td>${escapeHtml(report.description || '—')}</td>
-                <td>${escapeHtml(report.category)}</td>${includeGrade ? `<td>${escapeHtml(report.gradeLevel || 'Unassigned')}</td>` : ''}
-                <td>${escapeHtml(report.section || '—')}</td><td>${escapeHtml(report.reporter || 'Unknown')}</td>
-                <td>${formatDate(report.createdAt)}</td><td>${priorityPill(report.priority)}</td>
-                <td>${statusPill(report.status)}</td><td>${reviewAction(report)}</td></tr>`).join('')}
+                <td><button type="button" class="report-title-link" data-action="open-report" data-report-id="${report.id}"><strong>${escapeHtml(report.title)}</strong></button></td>
+                ${includeGrade ? `<td>${escapeHtml(report.gradeLevel || 'Unassigned')}</td>` : ''}
+                <td>${escapeHtml(report.section || '—')}</td>
+                <td><button type="button" class="inline-badge-trigger" data-inline-edit="priority" data-report-id="${report.id}" data-current="${escapeHtml(report.priority || 'Normal')}" aria-haspopup="menu" aria-expanded="false">${priorityPill(report.priority)}</button></td>
+                <td><button type="button" class="inline-badge-trigger" data-inline-edit="status" data-report-id="${report.id}" data-current="${escapeHtml(report.status)}" aria-haspopup="menu" aria-expanded="false">${statusPill(report.status)}</button></td></tr>`).join('')}
         </tbody></table></div>`;
+    }
+
+    let inlineEditMenuCounter = 0;
+
+    function closeInlineEditMenus(immediate = false) {
+        document.querySelectorAll('.inline-edit-menu').forEach(menu => {
+            const trigger = document.getElementById(menu.dataset.triggerId);
+            trigger?.setAttribute('aria-expanded', 'false');
+            trigger?.removeAttribute('aria-controls');
+            if (immediate) {
+                menu.remove();
+            } else if (!menu.classList.contains('is-closing')) {
+                menu.classList.add('is-closing');
+                window.setTimeout(() => menu.remove(), 110);
+            }
+        });
+    }
+
+    function positionInlineEditMenu(trigger, menu) {
+        const anchor = trigger.getBoundingClientRect();
+        const menuRect = menu.getBoundingClientRect();
+        const edge = 8;
+        const left = Math.max(edge, Math.min(anchor.left, window.innerWidth - menuRect.width - edge));
+        let top = anchor.bottom + 6;
+        if (top + menuRect.height > window.innerHeight - edge && anchor.top - menuRect.height - 6 >= edge)
+            top = anchor.top - menuRect.height - 6;
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+    }
+
+    function repositionInlineEditMenu() {
+        const menu = document.querySelector('.inline-edit-menu');
+        if (!menu) return;
+        const trigger = document.getElementById(menu.dataset.triggerId);
+        if (!trigger?.isConnected) {
+            closeInlineEditMenus(true);
+            return;
+        }
+        positionInlineEditMenu(trigger, menu);
+    }
+
+    function openInlineEditMenu(trigger) {
+        closeInlineEditMenus(true);
+        const field = trigger.dataset.inlineEdit;
+        const reportId = Number(trigger.dataset.reportId);
+        const current = trigger.dataset.current;
+        const options = field === 'priority' ? priorities
+            : field === 'status' ? statusOptions
+                : ['Reviewed', 'Not Reviewed'];
+        if (!trigger.id) trigger.id = `inline-edit-trigger-${++inlineEditMenuCounter}`;
+        const menu = document.createElement('div');
+        menu.id = `inline-edit-menu-${inlineEditMenuCounter}`;
+        menu.className = 'inline-edit-menu';
+        menu.dataset.triggerId = trigger.id;
+        menu.setAttribute('role', 'menu');
+        menu.innerHTML = options.map(option => {
+            const selected = field === 'review'
+                ? (current === 'true' ? option === 'Reviewed' : option === 'Not Reviewed')
+                : option === current;
+            const markerClass = field === 'review'
+                ? (option === 'Reviewed' ? 'reviewed' : 'unreviewed')
+                : field === 'priority' ? `priority-${option.toLowerCase()}`
+                    : `status-${statusSlug(option)}`;
+            return `<button type="button" role="menuitemradio" aria-checked="${selected}" data-inline-option="${escapeHtml(option)}" class="${selected ? 'is-selected' : ''}"><span class="inline-edit-option-label"><span class="inline-edit-option-marker ${markerClass}" aria-hidden="true"></span>${escapeHtml(option)}</span>${selected ? '<span class="inline-edit-check" aria-hidden="true">✓</span>' : ''}</button>`;
+        }).join('');
+        trigger.setAttribute('aria-expanded', 'true');
+        trigger.setAttribute('aria-controls', menu.id);
+        document.body.append(menu);
+        positionInlineEditMenu(trigger, menu);
+        menu.querySelector(`[data-inline-option="${CSS.escape(field === 'review'
+            ? (current === 'true' ? 'Reviewed' : 'Not Reviewed')
+            : current)}"]`)?.focus();
+    }
+
+    async function saveInlineReportChange(trigger, option) {
+        const field = trigger.dataset.inlineEdit;
+        const reportId = Number(trigger.dataset.reportId);
+        const previous = trigger.dataset.current;
+        let publicUpdate = null;
+        if (field === 'status' && option === 'Rejected') {
+            const explanation = window.prompt('Add a brief explanation for the student before rejecting this report.');
+            if (explanation === null) {
+                closeInlineEditMenus();
+                return;
+            }
+            publicUpdate = explanation.trim();
+            if (!publicUpdate) {
+                closeInlineEditMenus();
+                showMessage('Add a brief explanation for the student before rejecting this report.', true);
+                return;
+            }
+        }
+        const menu = document.querySelector(`.inline-edit-menu[data-trigger-id="${CSS.escape(trigger.id)}"]`);
+        if (menu) {
+            menu.querySelectorAll('button').forEach(button => { button.disabled = true; });
+            menu.dataset.loading = 'true';
+            menu.querySelector(`[data-inline-option="${CSS.escape(option)}"]`)?.append(document.createTextNode(' Saving…'));
+        }
+        try {
+            if (field === 'review') {
+                await request(`/api/admin/reports/${reportId}/review`, {
+                    method: 'POST',
+                    body: JSON.stringify({ isReviewed: option === 'Reviewed' })
+                });
+                if (option === 'Reviewed') autoReviewedReportIds.add(reportId);
+                else autoReviewedReportIds.delete(reportId);
+            } else {
+                await request(`/api/reports/${reportId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify(field === 'priority'
+                        ? { priority: option }
+                        : { status: option, ...(publicUpdate === null ? {} : { publicUpdate }) })
+                });
+                trigger.dataset.current = option;
+            }
+            closeInlineEditMenus();
+            showMessage(field === 'priority'
+                ? `Report FI-${String(reportId).padStart(6, '0')} priority updated.`
+                : field === 'status'
+                    ? `Report FI-${String(reportId).padStart(6, '0')} status updated.`
+                    : `Report FI-${String(reportId).padStart(6, '0')} review status updated.`);
+            await Promise.all([
+                activeFolder === 'reports' ? loadGradeReports() : Promise.resolve(),
+                loadAdminOverview()
+            ]);
+        } catch (error) {
+            closeInlineEditMenus();
+            trigger.dataset.current = previous;
+            showMessage(error.message || 'The change could not be saved.', true);
+            await Promise.all([
+                activeFolder === 'reports' ? loadGradeReports() : Promise.resolve(),
+                loadAdminOverview()
+            ]);
+        }
+    }
+
+    async function autoMarkReportReviewed(report) {
+        const reportId = report.id;
+        if (report.isReviewed) {
+            autoReviewedReportIds.add(reportId);
+            return;
+        }
+        if (autoReviewedReportIds.has(reportId)) return;
+        autoReviewedReportIds.add(reportId);
+        try {
+            await request(`/api/admin/reports/${reportId}/review`, {
+                method: 'POST',
+                body: JSON.stringify({ isReviewed: true })
+            });
+            await Promise.all([
+                activeFolder === 'reports' ? loadGradeReports() : Promise.resolve(),
+                loadAdminOverview()
+            ]);
+        } catch (error) {
+            autoReviewedReportIds.delete(reportId);
+            showMessage(error.message || 'The report could not be marked as reviewed.', true);
+        }
     }
 
     function folderEndpoint(type, id, action) {
@@ -537,30 +682,41 @@
         adminBreadcrumbs();
         byId('folder-toolbar').hidden = false;
         byId('folder-content').innerHTML = '<p class="loading-state">Loading reports…</p>';
-        const activeSections = await refreshGradeSectionFilter();
-        const params = new URLSearchParams({
-            search: byId('folder-search').value.trim(),
-            status: byId('folder-status').value,
-            category: byId('folder-category').value,
-            sectionId: byId('folder-section').value,
-            sort: byId('folder-sort').value,
-            page: String(gradeReportsPage)
-        });
-        const result = await request(`/api/admin/report-folders/grades/${activeGradeId}/reports?${params}`);
-        const firstItem = result.totalReports ? (result.page - 1) * result.pageSize + 1 : 0;
-        const lastItem = Math.min(result.page * result.pageSize, result.totalReports);
-        const pagination = result.totalReports
-            ? `<div class="table-pagination"><span>Showing ${firstItem}–${lastItem} of ${result.totalReports}</span>
-                <div><button type="button" data-grade-page="${result.page - 1}" ${result.page <= 1 ? 'disabled' : ''}>Previous</button>
-                <span>Page ${result.page} of ${result.totalPages}</span>
-                <button type="button" data-grade-page="${result.page + 1}" ${result.page >= result.totalPages ? 'disabled' : ''}>Next</button></div></div>`
-            : '';
-        byId('folder-content').innerHTML = `<div class="folder-section-heading"><div><h2>${escapeHtml(result.gradeLevel)} reports</h2>
-            <span class="record-count">${result.totalReports} ${result.totalReports === 1 ? 'report' : 'reports'} · all sections</span></div></div>
-            ${activeSections.length === 0
-                ? '<p class="class-options-help">This Grade Level has no active sections. Archived-section reports remain available with All Sections selected.</p>'
-                : ''}
-            ${renderAdminReportTable(result.reports)}${pagination}`;
+        try {
+            const activeSections = await refreshGradeSectionFilter();
+            const params = new URLSearchParams({
+                search: byId('folder-search').value.trim(),
+                status: byId('folder-status').value,
+                category: byId('folder-category').value,
+                sort: byId('folder-sort').value,
+                page: String(gradeReportsPage)
+            });
+            const sectionId = byId('folder-section').value;
+            if (sectionId) params.set('sectionId', sectionId);
+            const result = await request(`/api/admin/report-folders/grades/${activeGradeId}/reports?${params}`);
+            const firstItem = result.totalReports ? (result.page - 1) * result.pageSize + 1 : 0;
+            const lastItem = Math.min(result.page * result.pageSize, result.totalReports);
+            const pagination = result.totalReports
+                ? `<div class="table-pagination"><span>Showing ${firstItem}–${lastItem} of ${result.totalReports}</span>
+                    <div><button type="button" data-grade-page="${result.page - 1}" ${result.page <= 1 ? 'disabled' : ''}>Previous</button>
+                    <span>Page ${result.page} of ${result.totalPages}</span>
+                    <button type="button" data-grade-page="${result.page + 1}" ${result.page >= result.totalPages ? 'disabled' : ''}>Next</button></div></div>`
+                : '';
+            const noReportsMessage = result.totalReports
+                ? ''
+                : result.gradeReportCount === 0
+                    ? '<p class="empty-state">No reports have been submitted for this Grade Level.</p>'
+                    : '<p class="empty-state">No reports match the selected search or filters.</p>';
+            byId('folder-content').innerHTML = `<div class="folder-section-heading"><div><h2>${escapeHtml(result.gradeLevel)} reports</h2>
+                <span class="record-count">${result.totalReports} ${result.totalReports === 1 ? 'report' : 'reports'}${sectionId ? ' · selected section' : ' · all sections'}</span></div></div>
+                ${activeSections.length === 0
+                    ? '<p class="class-options-help">This Grade Level has no active sections. Archived-section reports remain available with All Sections selected.</p>'
+                    : ''}
+                ${result.reports.length ? renderAdminReportTable(result.reports) : noReportsMessage}${pagination}`;
+        } catch (error) {
+            byId('folder-content').innerHTML = `<p class="field-error" role="alert">Reports could not be loaded: ${escapeHtml(error.message)}</p>`;
+            throw error;
+        }
     }
 
     function renderOverviewGradeFolder(grade) {
@@ -616,6 +772,10 @@
 
     function classFolderCard({ id, name, type, isActive, primary, reports, gradeId = null }) {
         return `<article class="class-folder${isActive ? '' : ' is-archived'}">
+            <label class="class-folder-checkbox" title="Select ${escapeHtml(name)}">
+                <input type="checkbox" data-class-select="${type}" data-folder-id="${id}" data-folder-name="${escapeHtml(name)}" ${(type === 'grade' ? selectedGradeIds.has(id) : selectedSectionIds.has(id)) ? 'checked' : ''}>
+                <span class="sr-only">Select ${escapeHtml(name)}</span>
+            </label>
             <button type="button" class="class-folder-open" data-class-open="${type}" data-folder-id="${id}"${gradeId ? ` data-grade-id="${gradeId}"` : ''} aria-label="Open ${escapeHtml(name)} folder">
                 <span class="class-folder-visual" aria-hidden="true"><span class="class-folder-tab"></span><span class="class-folder-paper"></span><span class="class-folder-glyph">${classFolderIcon()}</span><span class="class-folder-corner">↗</span></span>
                 <span class="class-folder-copy">
@@ -638,6 +798,16 @@
         </div>`;
     }
 
+    function bulkSelectionToolbar(type) {
+        const selected = type === 'grade' ? selectedGradeIds : selectedSectionIds;
+        const count = selected.size;
+        return `<div class="bulk-selection-toolbar" ${count ? '' : 'hidden'}>
+            <strong><span data-bulk-count>${count}</span> ${count === 1 ? 'entry' : 'entries'} selected</strong>
+            <button type="button" class="button button-danger-quiet" data-bulk-delete="${type}">Delete Selected</button>
+            <button type="button" class="button button-quiet" data-bulk-clear="${type}" type="button">Clear selection</button>
+        </div>`;
+    }
+
     async function renderClassWorkspace() {
         const workspace = byId('class-folder-workspace');
         if (!workspace) return;
@@ -655,7 +825,8 @@
             const totalReports = gradeData.reduce((sum, item) => sum + (item.reportCount || 0), 0);
             byId('class-workspace-summary').innerHTML = `<span><strong>${activeCount}</strong> active grade levels</span><span><strong>${totalSections}</strong> sections</span><span><strong>${totalReports}</strong> reports</span>`;
             const toggle = archivedCount ? `<button type="button" class="class-archive-toggle" data-class-toggle-archived="grades">${showArchivedClassGrades ? '← Back to active grades' : `View archived grades <span>${archivedCount}</span>`}</button>` : '';
-            workspace.innerHTML = `<div class="class-directory-head"><div><p class="eyebrow">${showArchivedClassGrades ? 'RETAINED CLASS RECORDS' : 'THE SCHOOL DIRECTORY'}</p><h2>${showArchivedClassGrades ? 'Archived grade levels' : 'Grade Levels'}</h2></div>${toggle}</div>
+            workspace.innerHTML = `<div class="class-directory-head"><div><p class="eyebrow">${showArchivedClassGrades ? 'RETAINED CLASS RECORDS' : 'THE SCHOOL DIRECTORY'}</p><h2>${showArchivedClassGrades ? 'Archived grade levels' : 'Grade Levels'}</h2></div><label class="bulk-master-select"><input type="checkbox" data-bulk-master="grade"> Select all visible</label>${toggle}</div>
+                ${bulkSelectionToolbar('grade')}
                 ${visible.length ? `<div class="folder-grid class-folder-grid">${visible.map(item => {
                     const data = gradeData.find(value => value.id === item.id);
                     return classFolderCard({ id: item.id, name: item.name, type: 'grade', isActive: item.isActive,
@@ -680,7 +851,8 @@
         byId('class-workspace-summary').innerHTML = `<span><strong>${activeSections.length}</strong> active sections</span><span><strong>${totalStudents}</strong> students</span><span><strong>${totalReports}</strong> reports</span>`;
         const toggle = archivedCount ? `<button type="button" class="class-archive-toggle" data-class-toggle-archived="sections">${showArchivedClassSections ? '← Back to active sections' : `View archived sections <span>${archivedCount}</span>`}</button>` : '';
         workspace.innerHTML = `<section class="class-grade-context"><span class="class-grade-seal" aria-hidden="true">${escapeHtml(grade.name.match(/\d+/)?.[0] || 'LI')}</span><div><p class="eyebrow">GRADE LEVEL FOLDER</p><h2>${escapeHtml(grade.name)}</h2><p>${activeSections.length} active sections · ${totalReports} reports</p></div><span class="class-grade-index">CLASS DIRECTORY / ${String(grade.id).padStart(2, '0')}</span></section>
-            <div class="class-directory-head"><div><p class="eyebrow">${showArchivedClassSections ? 'RETAINED CLASS RECORDS' : 'INSIDE THIS GRADE LEVEL'}</p><h2>${showArchivedClassSections ? 'Archived sections' : 'Sections'}</h2></div>${toggle}</div>
+            <div class="class-directory-head"><div><p class="eyebrow">${showArchivedClassSections ? 'RETAINED CLASS RECORDS' : 'INSIDE THIS GRADE LEVEL'}</p><h2>${showArchivedClassSections ? 'Archived sections' : 'Sections'}</h2></div><label class="bulk-master-select"><input type="checkbox" data-bulk-master="section"> Select all visible</label>${toggle}</div>
+            ${bulkSelectionToolbar('section')}
             ${sections.length ? `<div class="folder-grid class-folder-grid class-section-grid">${sections.map(item => classFolderCard({
                 id: item.id, name: item.name, type: 'section', isActive: item.isActive, gradeId: grade.id,
                 primary: `${item.studentCount || 0} ${(item.studentCount || 0) === 1 ? 'student' : 'students'}`, reports: item.reportCount || 0
@@ -949,7 +1121,135 @@
         });
     }
 
+    async function deleteSelectedClassEntries(type) {
+        const selected = type === 'grade' ? selectedGradeIds : selectedSectionIds;
+        if (!selected.size) return;
+        const label = type === 'grade' ? 'grade level(s)' : 'section(s)';
+        if (!window.confirm(`Permanently delete ${selected.size} selected ${label}? Entries with dependencies will remain unchanged.`)) return;
+        const ids = Array.from(selected);
+        try {
+            const result = await request(type === 'grade'
+                ? '/api/admin/class-options/grades/bulk-delete'
+                : '/api/admin/class-options/sections/bulk-delete', {
+                    method: 'POST',
+                    body: JSON.stringify({ ids })
+                });
+            for (const deleted of result.deleted || []) selected.delete(deleted.id);
+            let archiveMessage = '';
+            if (result.blocked?.length && window.confirm(
+                `${result.blocked.map(item => item.reason).join('\n')}\n\nArchive the selected entries that cannot be permanently deleted?`
+            )) {
+                const outcomes = await Promise.all(result.blocked.filter(item => item.id).map(async item => {
+                    try {
+                        await request(folderEndpoint(type, item.id, 'status'), {
+                            method: 'PATCH',
+                            body: JSON.stringify({ isActive: false })
+                        });
+                        selected.delete(item.id);
+                        return null;
+                    } catch (error) {
+                        return `${item.name || `Entry ${item.id}`}: ${error.message}`;
+                    }
+                }));
+                const failures = outcomes.filter(Boolean);
+                archiveMessage = failures.length
+                    ? ` Some entries could not be archived: ${failures.join('; ')}`
+                    : ' Blocked entries were archived.';
+            } else if (result.blocked?.length) {
+                archiveMessage = ` Blocked: ${result.blocked.map(item => item.reason).join(' ')}`;
+            }
+            showMessage(result.message + archiveMessage);
+            await loadClassDirectory();
+            await loadAdminOverview();
+            if (activeFolder === 'reports') await loadGradeReports();
+        } catch (error) {
+            showMessage(error.message, true);
+        }
+    }
+
     function setupAdminActions() {
+        byId('class-folder-workspace')?.addEventListener('change', event => {
+            const master = event.target.closest('[data-bulk-master]');
+            if (master) {
+                const type = master.dataset.bulkMaster;
+                const selected = type === 'grade' ? selectedGradeIds : selectedSectionIds;
+                const checkboxes = Array.from(byId('class-folder-workspace').querySelectorAll(`[data-class-select="${type}"]`));
+                checkboxes.forEach(checkbox => {
+                    checkbox.checked = master.checked;
+                    const id = Number(checkbox.dataset.folderId);
+                    if (master.checked) selected.add(id);
+                    else selected.delete(id);
+                });
+                renderClassWorkspace().catch(error => showMessage(error.message, true));
+                return;
+            }
+            const checkbox = event.target.closest('[data-class-select]');
+            if (checkbox) {
+                const type = checkbox.dataset.classSelect;
+                const selected = type === 'grade' ? selectedGradeIds : selectedSectionIds;
+                const id = Number(checkbox.dataset.folderId);
+                if (checkbox.checked) selected.add(id);
+                else selected.delete(id);
+                renderClassWorkspace().catch(error => showMessage(error.message, true));
+            }
+        });
+        byId('class-folder-workspace')?.addEventListener('click', event => {
+            const clear = event.target.closest('[data-bulk-clear]');
+            if (clear) {
+                const type = clear.dataset.bulkClear;
+                if (type === 'grade') selectedGradeIds.clear();
+                else selectedSectionIds.clear();
+                renderClassWorkspace().catch(error => showMessage(error.message, true));
+                return;
+            }
+            const bulkDelete = event.target.closest('[data-bulk-delete]');
+            if (bulkDelete) deleteSelectedClassEntries(bulkDelete.dataset.bulkDelete);
+        });
+        document.addEventListener('click', event => {
+            const trigger = event.target.closest('[data-inline-edit]');
+            if (trigger) {
+                event.stopPropagation();
+                const menu = trigger.id
+                    ? document.querySelector(`.inline-edit-menu[data-trigger-id="${CSS.escape(trigger.id)}"]`)
+                    : null;
+                if (menu) {
+                    closeInlineEditMenus();
+                } else {
+                    openInlineEditMenu(trigger);
+                }
+                return;
+            }
+            const option = event.target.closest('[data-inline-option]');
+            if (option) {
+                event.stopPropagation();
+                const menu = option.closest('.inline-edit-menu');
+                const trigger = menu ? document.getElementById(menu.dataset.triggerId) : null;
+                if (trigger) saveInlineReportChange(trigger, option.dataset.inlineOption);
+                return;
+            }
+            closeInlineEditMenus();
+        });
+        document.addEventListener('keydown', event => {
+            const menu = event.target.closest('.inline-edit-menu');
+            if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                const options = Array.from(menu.querySelectorAll('button:not(:disabled)'));
+                const currentIndex = options.indexOf(document.activeElement);
+                const nextIndex = event.key === 'Home' ? 0
+                    : event.key === 'End' ? options.length - 1
+                        : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+                event.preventDefault();
+                options[nextIndex]?.focus();
+                return;
+            }
+            if (event.key === 'Escape') {
+                const openMenu = document.querySelector('.inline-edit-menu');
+                const trigger = openMenu ? document.getElementById(openMenu.dataset.triggerId) : null;
+                closeInlineEditMenus();
+                trigger?.focus();
+            }
+        });
+        window.addEventListener('scroll', repositionInlineEditMenu, true);
+        window.addEventListener('resize', repositionInlineEditMenu);
         byId('overview-table-filters')?.addEventListener('submit', event => event.preventDefault());
         byId('overview-search')?.addEventListener('input', () => {
             overviewPage = 1;
